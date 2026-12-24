@@ -1,6 +1,8 @@
 # BIG Mixer
 
-BIG Mixer pairs an ATmega328P board (Arduino Uno, Nano, or Pro Mini) with a Windows audio mixer. It has a dark audio-console layout, mouse-controlled faders, keyboard controls, and USB serial support for the three-button Stream Deck.
+<p align="center"><img src="pc/big_mixer.png" alt="BIG Mixer red 50 logo" width="320"></p>
+
+BIG Mixer pairs an ATmega328P board (Arduino Uno, Nano, or Pro Mini) with a Windows audio mixer. It has a minimalist black-and-red audio-console layout, mouse-controlled faders, keyboard controls, and USB serial support for the three-button Stream Deck.
 
 ## Download the Windows app
 
@@ -62,7 +64,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\pc\build_windows.ps1
 ```
 
-The standalone app is written to `dist/BIGMixer.exe`. GitHub Actions builds and attaches an `.exe` to a release when a version tag such as `v1.3.0` is pushed.
+The standalone app is written to `dist/BIGMixer.exe`. GitHub Actions builds and attaches an `.exe` to a release when a version tag such as `v1.4.0` is pushed.
 
 ## Controls
 
