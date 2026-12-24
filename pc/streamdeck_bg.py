@@ -38,7 +38,10 @@ LEGACY_SETTINGS_PATH = Path(os.environ.get("APPDATA", Path.home())) / (
     "DIYStreamDeckMixer/mixer_settings.json"
 )
 IGNORED_EXES = {"discord.exe", "spotify.exe", "explorer.exe"}
-APP_EXES = {"discord": "discord.exe", "spotify": "spotify.exe"}
+APP_CANDIDATES = {
+    "discord": ("discord.exe", "discordptb.exe", "discordcanary.exe"),
+    "spotify": ("spotifast.exe", "spotify.exe"),
+}
 TARGET_NAMES = {"game": "Game", "discord": "Discord", "spotify": "Spotify"}
 
 
@@ -69,10 +72,40 @@ def load_port():
         return PORT
 
 
-def save_volumes(volumes, port=PORT):
+def auto_detect_app_exes(sessions=None):
+    sessions = all_sessions() if sessions is None else sessions
+    available = {name for name in (session_exe(session) for session in sessions) if name}
+    selected = {}
+    for target, candidates in APP_CANDIDATES.items():
+        selected[target] = next((name for name in candidates if name in available), candidates[0])
+    return selected
+
+
+def load_app_exes():
+    try:
+        detected = auto_detect_app_exes()
+    except Exception:
+        detected = {target: candidates[0] for target, candidates in APP_CANDIDATES.items()}
+    path = SETTINGS_PATH
+    if not path.exists() and LEGACY_SETTINGS_PATH.exists():
+        path = LEGACY_SETTINGS_PATH
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            saved = json.load(file)
+        stored = saved.get("app_exes", {})
+        for target in APP_CANDIDATES:
+            value = stored.get(target)
+            if value:
+                detected[target] = Path(str(value)).name.lower()
+        return detected
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return detected
+
+
+def save_volumes(volumes, port=PORT, app_exes=None):
     SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
     with SETTINGS_PATH.open("w", encoding="utf-8") as file:
-        json.dump({**volumes, "port": port}, file, indent=2)
+        json.dump({**volumes, "port": port, "app_exes": app_exes or {}}, file, indent=2)
 
 
 def foreground_exe():
@@ -136,26 +169,30 @@ def game_exe_for(sessions, remembered=None):
     return None
 
 
-def find_session(target, game_exe):
-    desired = APP_EXES.get(target) if target != "game" else game_exe
+def find_session(target, game_exe, app_exes=None):
+    if target == "game":
+        desired = {game_exe.lower()} if game_exe else set()
+    else:
+        configured = (app_exes or {}).get(target)
+        desired = {configured.lower()} if configured else set()
     if not desired:
         return None
     for session in all_sessions():
-        if session_exe(session) == desired.lower() and session.SimpleAudioVolume:
+        if session_exe(session) in desired and session.SimpleAudioVolume:
             return session.SimpleAudioVolume
     return None
 
 
-def set_app_volume(target, game_exe, volume):
-    control = find_session(target, game_exe)
+def set_app_volume(target, game_exe, volume, app_exes=None):
+    control = find_session(target, game_exe, app_exes)
     if control is not None:
         control.SetMasterVolume(max(0.0, min(1.0, volume)), None)
         return True
     return False
 
 
-def get_app_volume(target, game_exe):
-    control = find_session(target, game_exe)
+def get_app_volume(target, game_exe, app_exes=None):
+    control = find_session(target, game_exe, app_exes)
     if control is not None:
         return control.GetMasterVolume()
     return None
@@ -246,6 +283,7 @@ class MixerApp:
         self.root = root
         self.events = queue.Queue()
         self.volumes = load_volumes()
+        self.app_exes = load_app_exes()
         self.serial_port = load_port()
         self.port_var = tk.StringVar(value=self.serial_port)
         self.serial_connection = None
@@ -258,6 +296,7 @@ class MixerApp:
         self.app_values = {key: tk.DoubleVar(value=value) for key, value in self.volumes.items()}
         self.faders = {}
         self.percent_labels = {}
+        self.app_name_labels = {}
         self.status = tk.StringVar(value=f"Waiting for board on {self.serial_port}…")
         self.mode_text = tk.StringVar(value="NORMAL MODE · CLICK TO MIX")
         self.target_text = tk.StringVar(value="Selected: Game")
@@ -350,6 +389,10 @@ class MixerApp:
             strip.grid(row=0, column=column, sticky="nsew", padx=5, pady=3)
             channels.columnconfigure(column, weight=1, uniform="channel")
             ttk.Label(strip, text=title, style="Channel.TLabel").pack(pady=(2, 8))
+            if key in self.app_exes:
+                app_label = ttk.Label(strip, text=self.app_exes[key], style="AppName.TLabel")
+                app_label.pack(pady=(0, 3))
+                self.app_name_labels[key] = app_label
             label = ttk.Label(strip, text=f"{round(value * 100)}%", style="Value.TLabel")
             label.pack(pady=(0, 2))
             self.percent_labels[key] = label
@@ -360,6 +403,11 @@ class MixerApp:
             fader = CanvasFader(strip, value=value, command=callback, accent=accent)
             fader.pack(fill="y", expand=True, pady=3)
             self.faders[key] = fader
+            if key in self.app_exes:
+                ttk.Button(
+                    strip, text="LOOKUP", command=lambda name=key: self.open_app_lookup(name),
+                    style="Deck.TButton",
+                ).pack(fill="x", pady=(3, 0))
 
         transport = ttk.Frame(mixer, style="Panel.TFrame")
         transport.pack(fill="x", pady=(12, 0))
@@ -466,7 +514,7 @@ class MixerApp:
             self.active_target = "game"
             try:
                 self.game_exe = game_exe_for(all_sessions(), self.last_external_exe)
-                live = get_app_volume("game", self.game_exe)
+                live = get_app_volume("game", self.game_exe, self.app_exes)
                 if live is not None:
                     self.volumes["game"] = live
                     self.app_values["game"].set(live)
@@ -476,7 +524,7 @@ class MixerApp:
             except Exception as error:
                 self.status.set(f"Mixer Mode on · audio session lookup failed: {error}")
         else:
-            save_volumes(self.volumes, self.serial_port)
+            save_volumes(self.volumes, self.serial_port, self.app_exes)
             self.status.set(f"Connected on {self.serial_port} · settings saved")
         self.mode_text.set(
             "MIXER MODE · CLICK TO EXIT" if self.mixer_mode else "NORMAL MODE · CLICK TO MIX"
@@ -487,7 +535,7 @@ class MixerApp:
         self.active_target = target
         self.update_target_label()
         try:
-            live = get_app_volume(target, self.game_exe)
+            live = get_app_volume(target, self.game_exe, self.app_exes)
             if live is not None:
                 self.volumes[target] = live
                 self.app_values[target].set(live)
@@ -500,6 +548,101 @@ class MixerApp:
         self.active_target = target
         self.update_target_label()
         self.apply_app_volume(target, value)
+
+    def open_app_lookup(self, target):
+        dialog = tk.Toplevel(self.root)
+        dialog.title(f"Find {TARGET_NAMES[target]} audio app")
+        dialog.configure(background="#171B28")
+        dialog.geometry("430x440")
+        dialog.transient(self.root)
+        dialog.grab_set()
+
+        frame = ttk.Frame(dialog, padding=16, style="BIG.TFrame")
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=f"LOOK UP {TARGET_NAMES[target].upper()}", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(
+            frame, text="Search active audio apps, or enter an .exe name below.", style="Status.TLabel"
+        ).pack(anchor="w", pady=(4, 10))
+
+        search = tk.StringVar()
+        ttk.Entry(frame, textvariable=search, style="BIG.TEntry").pack(fill="x", pady=(0, 8))
+        listbox = tk.Listbox(
+            frame, height=12, background="#22293A", foreground="#F2F5FC",
+            selectbackground="#397C83", selectforeground="#FFFFFF",
+            highlightthickness=0, borderwidth=0, activestyle="none",
+        )
+        listbox.pack(fill="both", expand=True)
+        entries = []
+        query_error = None
+        try:
+            seen = set()
+            for session in all_sessions():
+                exe = session_exe(session)
+                if not exe or exe in seen:
+                    continue
+                seen.add(exe)
+                try:
+                    display = str(session.DisplayName or exe)
+                except Exception:
+                    display = exe
+                entries.append((display, exe))
+        except Exception as error:
+            query_error = error
+
+        available_exes = {exe for _display, exe in entries}
+        for exe in APP_CANDIDATES[target]:
+            if exe not in available_exes:
+                entries.append((f"{exe} (not active yet)", exe))
+        if self.app_exes[target] not in {exe for _display, exe in entries}:
+            entries.append((f"{self.app_exes[target]} (current mapping)", self.app_exes[target]))
+        entries.sort(key=lambda item: (item[0].lower(), item[1]))
+
+        def refresh_list(*_args):
+            needle = search.get().strip().lower()
+            listbox.delete(0, tk.END)
+            for display, exe in entries:
+                if needle in display.lower() or needle in exe.lower():
+                    listbox.insert(tk.END, f"{display}  —  {exe}")
+
+        def take_selection(_event=None):
+            selection = listbox.curselection()
+            if not selection:
+                return
+            shown = listbox.get(selection[0])
+            exe = shown.rsplit("—", 1)[-1].strip()
+            manual_var.set(exe)
+
+        def apply_mapping():
+            value = manual_var.get().strip()
+            if not value:
+                self.status.set("Select an app or enter its executable name")
+                return
+            value = Path(value).name.lower()
+            if not value.endswith(".exe"):
+                value += ".exe"
+            self.app_exes[target] = value
+            self.app_name_labels[target].config(text=value)
+            try:
+                save_volumes(self.volumes, self.serial_port, self.app_exes)
+            except OSError as error:
+                self.status.set(f"Could not save app mapping: {error}")
+            self.status.set(f"{TARGET_NAMES[target]} fader uses {value}")
+            self.select_target(target)
+            dialog.destroy()
+
+        listbox.bind("<<ListboxSelect>>", take_selection)
+        listbox.bind("<Double-1>", lambda _event: apply_mapping())
+        search.trace_add("write", refresh_list)
+        refresh_list()
+
+        manual_var = tk.StringVar(value=self.app_exes[target])
+        ttk.Label(frame, text="Executable name", style="Status.TLabel").pack(anchor="w", pady=(9, 4))
+        ttk.Entry(frame, textvariable=manual_var, style="BIG.TEntry").pack(fill="x")
+        ttk.Button(frame, text="USE THIS APP", command=apply_mapping, style="Accent.TButton").pack(
+            fill="x", pady=(10, 0)
+        )
+        if query_error:
+            self.status.set(f"Audio-app lookup unavailable: {query_error}")
 
     def update_target_label(self):
         self.target_text.set(f"Selected: {TARGET_NAMES[self.active_target]}")
@@ -523,7 +666,7 @@ class MixerApp:
             self.app_values[target].set(self.volumes[target])
             self.faders[target].set(self.volumes[target])
             self.percent_labels[target].config(text=f"{round(self.volumes[target] * 100)}%")
-            found = set_app_volume(target, self.game_exe, self.volumes[target])
+            found = set_app_volume(target, self.game_exe, self.volumes[target], self.app_exes)
             if found:
                 self.status.set(f"{TARGET_NAMES[target]} volume set to {round(self.volumes[target] * 100)}%")
             else:
@@ -568,7 +711,7 @@ class MixerApp:
 
     def close(self):
         try:
-            save_volumes(self.volumes, self.serial_port)
+            save_volumes(self.volumes, self.serial_port, self.app_exes)
         except OSError:
             pass
         self.root.destroy()
@@ -603,6 +746,7 @@ def main():
     style.configure("Status.TLabel", background=bg, foreground=muted, font=("Segoe UI", 9))
     style.configure("Section.TLabel", background=panel, foreground=muted, font=("Segoe UI", 9, "bold"))
     style.configure("Channel.TLabel", background=strip, foreground=text, font=("Segoe UI", 10, "bold"))
+    style.configure("AppName.TLabel", background=strip, foreground=muted, font=("Segoe UI", 8))
     style.configure("Value.TLabel", background=strip, foreground=text, font=("Segoe UI", 12, "bold"))
     style.configure("Target.TLabel", background=panel, foreground=accent, font=("Segoe UI", 10, "bold"))
     style.configure("Hint.TLabel", background=panel, foreground=muted, font=("Segoe UI", 9), lineheight=18)
