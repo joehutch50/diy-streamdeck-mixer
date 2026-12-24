@@ -30,7 +30,9 @@ jobs:
         shell: pwsh
         run: >-
           python -m PyInstaller --noconfirm --clean --onefile --windowed
-          --name BIGMixer --collect-all comtypes --collect-all pycaw
+          --name BIGMixer --icon pc/big_mixer.ico --add-data "pc/big_mixer.ico;."
+          --add-data "pc/big_mixer.png;."
+          --collect-all comtypes --collect-all pycaw
           --distpath dist --workpath build pc/streamdeck_bg.py
 
       - name: Upload build artifact

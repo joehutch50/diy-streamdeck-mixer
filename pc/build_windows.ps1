@@ -13,6 +13,9 @@ python -m PyInstaller `
     --onefile `
     --windowed `
     --name BIGMixer `
+    --icon (Join-Path $PSScriptRoot "big_mixer.ico") `
+    --add-data "$(Join-Path $PSScriptRoot 'big_mixer.ico');." `
+    --add-data "$(Join-Path $PSScriptRoot 'big_mixer.png');." `
     --collect-all comtypes `
     --collect-all pycaw `
     --distpath $DistDir `

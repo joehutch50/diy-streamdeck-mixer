@@ -45,6 +45,15 @@ APP_CANDIDATES = {
 TARGET_NAMES = {"game": "Game", "discord": "Discord", "spotify": "Spotify"}
 
 
+def resource_path(filename):
+    bundle_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return bundle_dir / filename
+
+
+ICON_PATH = resource_path("big_mixer.ico")
+ICON_PNG_PATH = resource_path("big_mixer.png")
+
+
 def load_volumes():
     values = {"game": 1.0, "discord": 1.0, "spotify": 1.0}
     path = SETTINGS_PATH
@@ -298,7 +307,7 @@ class MixerApp:
         self.percent_labels = {}
         self.app_name_labels = {}
         self.status = tk.StringVar(value=f"Waiting for board on {self.serial_port}…")
-        self.mode_text = tk.StringVar(value="NORMAL MODE · CLICK TO MIX")
+        self.mode_text = tk.StringVar(value="MIXER")
         self.target_text = tk.StringVar(value="Selected: Game")
         self.startup_var = tk.BooleanVar(value=startup_enabled())
 
@@ -353,7 +362,7 @@ class MixerApp:
             side="left"
         )
         self.mode_button = ttk.Button(
-            control, textvariable=self.mode_text, command=self.toggle_mode, style="Accent.TButton"
+            control, textvariable=self.mode_text, command=self.toggle_mode, style="ModeOff.TButton"
         )
         self.mode_button.pack(fill="x", pady=(0, 10))
         ttk.Label(control, textvariable=self.target_text, style="Target.TLabel").pack(anchor="w", pady=(3, 18))
@@ -527,8 +536,9 @@ class MixerApp:
             save_volumes(self.volumes, self.serial_port, self.app_exes)
             self.status.set(f"Connected on {self.serial_port} · settings saved")
         self.mode_text.set(
-            "MIXER MODE · CLICK TO EXIT" if self.mixer_mode else "NORMAL MODE · CLICK TO MIX"
+            "MIXER"
         )
+        self.mode_button.configure(style="ModeOn.TButton" if self.mixer_mode else "ModeOff.TButton")
         self.update_target_label()
 
     def select_target(self, target):
@@ -726,6 +736,17 @@ class MixerApp:
 
 def main():
     root = tk.Tk()
+    if ICON_PNG_PATH.exists():
+        try:
+            root._big_mixer_icon = tk.PhotoImage(file=str(ICON_PNG_PATH))
+            root.iconphoto(True, root._big_mixer_icon)
+        except tk.TclError:
+            pass
+    if ICON_PATH.exists():
+        try:
+            root.iconbitmap(str(ICON_PATH))
+        except tk.TclError:
+            pass
     style = ttk.Style(root)
     try:
         style.theme_use("clam")
@@ -755,6 +776,16 @@ def main():
         font=("Segoe UI", 9, "bold"), padding=(10, 10), borderwidth=0,
     )
     style.map("Accent.TButton", background=[("active", "#78E6DF"), ("pressed", "#38BEB5")])
+    style.configure(
+        "ModeOff.TButton", background="#384153", foreground="#9AA6BC",
+        font=("Segoe UI", 11, "bold"), padding=(14, 8), borderwidth=0, relief="flat",
+    )
+    style.map("ModeOff.TButton", background=[("active", "#46516A"), ("pressed", "#30384A")])
+    style.configure(
+        "ModeOn.TButton", background="#54D9D0", foreground="#111622",
+        font=("Segoe UI", 11, "bold"), padding=(14, 11), borderwidth=3, relief="raised",
+    )
+    style.map("ModeOn.TButton", background=[("active", "#86F0E8"), ("pressed", "#38BEB5")])
     style.configure(
         "Deck.TButton", background="#343D52", foreground=text,
         font=("Segoe UI", 8, "bold"), padding=(8, 8), borderwidth=0,

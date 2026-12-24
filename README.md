@@ -43,7 +43,7 @@ py .\pc\streamdeck_bg.py
 
 Set the serial port in the app window and click **Connect**. The app also lets you change the port, and saves it for the next launch. To change defaults, edit `PORT`, `STEP`, Discord hotkeys, and `GAME_EXES` near the top of `pc/streamdeck_bg.py`.
 
-The app has master, Game, Discord, and Spotify faders. Spotify auto-detects Spotifast or Spotify, and Discord auto-detects Discord variants. Use the **Lookup** button under either fader to search active audio apps or enter an executable name manually; the choice is saved. Dragging a fader sets it to the mouse position. The encoder changes master volume in Normal Mode and the selected app in Mixer Mode. App volume control needs an active Windows audio session.
+The app has master, Game, Discord, and Spotify faders. Spotify auto-detects Spotifast or Spotify, and Discord auto-detects Discord variants. Use the **Lookup** button under either fader to search active audio apps or enter an executable name manually; the choice is saved. Dragging a fader sets it to the mouse position. The encoder changes master volume in Normal Mode and the selected app in Mixer Mode. App volume control needs an active Windows audio session. The Mixer button stays labeled **MIXER**, dim in Normal Mode and bright with a raised look in Mixer Mode.
 
 ### Discord global keybinds
 
@@ -62,7 +62,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\pc\build_windows.ps1
 ```
 
-The standalone app is written to `dist/BIGMixer.exe`. GitHub Actions builds and attaches an `.exe` to a release when a version tag such as `v1.2.0` is pushed.
+The standalone app is written to `dist/BIGMixer.exe`. GitHub Actions builds and attaches an `.exe` to a release when a version tag such as `v1.3.0` is pushed.
 
 ## Controls
 
