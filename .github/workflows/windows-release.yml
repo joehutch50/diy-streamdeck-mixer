@@ -30,18 +30,18 @@ jobs:
         shell: pwsh
         run: >-
           python -m PyInstaller --noconfirm --clean --onefile --windowed
-          --name DIYStreamDeckMixer --collect-all comtypes --collect-all pycaw
+          --name BIGMixer --collect-all comtypes --collect-all pycaw
           --distpath dist --workpath build pc/streamdeck_bg.py
 
       - name: Upload build artifact
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: DIYStreamDeckMixer-Windows
-          path: dist/DIYStreamDeckMixer.exe
+          name: BIGMixer-Windows
+          path: dist/BIGMixer.exe
 
       - name: Attach app to GitHub release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/DIYStreamDeckMixer.exe
+          files: dist/BIGMixer.exe

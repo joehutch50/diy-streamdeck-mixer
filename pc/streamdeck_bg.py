@@ -26,12 +26,16 @@ DISCORD_DEAFEN_KEY = "ctrl+shift+d"
 GAME_EXES = {"game.exe", "valorant-win64-shipping.exe", "cs2.exe", "eldenring.exe"}
 
 if getattr(sys, "frozen", False):
-    APP_DATA_DIR = Path(os.environ.get("APPDATA", Path.home())) / "DIYStreamDeckMixer"
+    APP_DATA_DIR = Path(os.environ.get("APPDATA", Path.home())) / "BIGMixer"
 else:
     APP_DATA_DIR = Path(__file__).resolve().parent
 SETTINGS_PATH = APP_DATA_DIR / "mixer_settings.json"
 STARTUP_VBS = Path(os.environ.get("APPDATA", "")) / (
-    "Microsoft/Windows/Start Menu/Programs/Startup/DIY Stream Deck.vbs"
+    "Microsoft/Windows/Start Menu/Programs/Startup/BIG Mixer.vbs"
+)
+LEGACY_STARTUP_VBS = STARTUP_VBS.with_name("DIY Stream Deck.vbs")
+LEGACY_SETTINGS_PATH = Path(os.environ.get("APPDATA", Path.home())) / (
+    "DIYStreamDeckMixer/mixer_settings.json"
 )
 IGNORED_EXES = {"discord.exe", "spotify.exe", "explorer.exe"}
 APP_EXES = {"discord": "discord.exe", "spotify": "spotify.exe"}
@@ -40,8 +44,11 @@ TARGET_NAMES = {"game": "Game", "discord": "Discord", "spotify": "Spotify"}
 
 def load_volumes():
     values = {"game": 1.0, "discord": 1.0, "spotify": 1.0}
+    path = SETTINGS_PATH
+    if not path.exists() and LEGACY_SETTINGS_PATH.exists():
+        path = LEGACY_SETTINGS_PATH
     try:
-        with SETTINGS_PATH.open("r", encoding="utf-8") as file:
+        with path.open("r", encoding="utf-8") as file:
             saved = json.load(file)
         for key in values:
             values[key] = max(0.0, min(1.0, float(saved.get(key, values[key]))))
@@ -50,9 +57,22 @@ def load_volumes():
     return values
 
 
-def save_volumes(volumes):
+def load_port():
+    path = SETTINGS_PATH
+    if not path.exists() and LEGACY_SETTINGS_PATH.exists():
+        path = LEGACY_SETTINGS_PATH
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            saved = json.load(file)
+        return str(saved.get("port", PORT)).strip() or PORT
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return PORT
+
+
+def save_volumes(volumes, port=PORT):
+    SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
     with SETTINGS_PATH.open("w", encoding="utf-8") as file:
-        json.dump(volumes, file, indent=2)
+        json.dump({**volumes, "port": port}, file, indent=2)
 
 
 def foreground_exe():
@@ -151,7 +171,7 @@ def set_system_volume(volume):
 
 
 def startup_enabled():
-    return STARTUP_VBS.exists()
+    return STARTUP_VBS.exists() or LEGACY_STARTUP_VBS.exists()
 
 
 def set_startup_enabled(enabled):
@@ -176,6 +196,48 @@ def set_startup_enabled(enabled):
         STARTUP_VBS.write_text(script, encoding="utf-8")
     elif STARTUP_VBS.exists():
         STARTUP_VBS.unlink()
+    if not enabled and LEGACY_STARTUP_VBS.exists():
+        LEGACY_STARTUP_VBS.unlink()
+
+
+class CanvasFader(tk.Canvas):
+    """Dark vertical fader with direct pointer-to-value mapping."""
+
+    def __init__(self, parent, value, command, accent, **kwargs):
+        super().__init__(
+            parent, width=76, height=236, background="#22293A", highlightthickness=0,
+            borderwidth=0, **kwargs,
+        )
+        self.value = max(0.0, min(1.0, float(value)))
+        self.command = command
+        self.accent = accent
+        self.top = 18
+        self.bottom = 214
+        self.center = 38
+        self.bind("<Button-1>", self.pointer_changed)
+        self.bind("<B1-Motion>", self.pointer_changed)
+        self.draw()
+
+    def pointer_changed(self, event):
+        self.value = max(0.0, min(1.0, 1.0 - (event.y - self.top) / (self.bottom - self.top)))
+        self.draw()
+        self.command(self.value)
+
+    def set(self, value):
+        self.value = max(0.0, min(1.0, float(value)))
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        x = self.center
+        y = self.bottom - self.value * (self.bottom - self.top)
+        self.create_line(x, self.top, x, self.bottom, fill="#111622", width=12, capstyle="round")
+        self.create_line(x, y, x, self.bottom, fill=self.accent, width=5, capstyle="round")
+        for tick in range(11):
+            tick_y = self.top + tick * (self.bottom - self.top) / 10
+            self.create_line(x + 12, tick_y, x + 17, tick_y, fill="#74809B", width=1)
+        self.create_rectangle(x - 17, y - 7, x + 10, y + 7, fill="#E7EDF9", outline="#A9B5CB", width=1)
+        self.create_line(x - 12, y - 1, x + 6, y - 1, fill=self.accent, width=2)
 
 
 class MixerApp:
@@ -184,14 +246,20 @@ class MixerApp:
         self.root = root
         self.events = queue.Queue()
         self.volumes = load_volumes()
+        self.serial_port = load_port()
+        self.port_var = tk.StringVar(value=self.serial_port)
+        self.serial_connection = None
+        self.reconnect_requested = threading.Event()
         self.mixer_mode = False
         self.active_target = "game"
         self.game_exe = None
         self.last_external_exe = None
         self.system_volume = tk.DoubleVar(value=self.read_system_volume())
         self.app_values = {key: tk.DoubleVar(value=value) for key, value in self.volumes.items()}
-        self.status = tk.StringVar(value=f"Waiting for board on {PORT}…")
-        self.mode_text = tk.StringVar(value="Normal Mode")
+        self.faders = {}
+        self.percent_labels = {}
+        self.status = tk.StringVar(value=f"Waiting for board on {self.serial_port}…")
+        self.mode_text = tk.StringVar(value="NORMAL MODE · CLICK TO MIX")
         self.target_text = tk.StringVar(value="Selected: Game")
         self.startup_var = tk.BooleanVar(value=startup_enabled())
 
@@ -210,59 +278,103 @@ class MixerApp:
         self.root.after(1000, self.refresh_status)
 
     def build_ui(self):
-        self.root.title("DIY Stream Deck Mixer")
-        self.root.geometry("520x440")
-        self.root.minsize(480, 410)
-        outer = ttk.Frame(self.root, padding=18)
+        bg = "#171B28"
+        panel = "#22293A"
+        self.root.title("BIG Mixer")
+        self.root.configure(background=bg)
+        self.root.geometry("900x590")
+        self.root.minsize(820, 540)
+        outer = ttk.Frame(self.root, padding=18, style="BIG.TFrame")
         outer.pack(fill="both", expand=True)
 
-        ttk.Label(outer, text="Stream Deck Mixer", font=("Segoe UI", 18, "bold")).pack(anchor="w")
-        ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=(2, 12))
-
-        mode_row = ttk.Frame(outer)
-        mode_row.pack(fill="x", pady=(0, 12))
-        self.mode_button = ttk.Button(mode_row, textvariable=self.mode_text, command=self.toggle_mode)
-        self.mode_button.pack(side="left")
-        ttk.Label(mode_row, textvariable=self.target_text).pack(side="left", padx=12)
+        header = ttk.Frame(outer, style="BIG.TFrame")
+        header.pack(fill="x", pady=(0, 14))
+        ttk.Label(header, text="BIG", style="Brand.TLabel").pack(side="left")
+        ttk.Label(header, text="MIXER", style="Title.TLabel").pack(side="left", padx=(8, 18))
+        ttk.Label(header, textvariable=self.status, style="Status.TLabel").pack(side="left", fill="x", expand=True)
         ttk.Checkbutton(
-            mode_row, text="Start with Windows", variable=self.startup_var,
-            command=self.toggle_startup,
-        ).pack(side="right")
+            header, text="Start with Windows", variable=self.startup_var,
+            command=self.toggle_startup, style="BIG.TCheckbutton",
+        ).pack(side="right", padx=(12, 0))
 
-        ttk.Label(outer, text="Windows master volume").pack(anchor="w")
-        ttk.Scale(
-            outer, from_=0, to=1, variable=self.system_volume,
-            command=lambda value: self.apply_system_volume(float(value)),
-        ).pack(fill="x", pady=(3, 12))
+        body = ttk.Frame(outer, style="BIG.TFrame")
+        body.pack(fill="both", expand=True)
 
-        ttk.Label(outer, text="App mixer", font=("Segoe UI", 11, "bold")).pack(anchor="w")
-        for target in ("game", "discord", "spotify"):
-            row = ttk.Frame(outer)
-            row.pack(fill="x", pady=5)
+        control = ttk.Frame(body, padding=16, style="Panel.TFrame", width=222)
+        control.pack(side="left", fill="y", padx=(0, 14))
+        control.pack_propagate(False)
+        ttk.Label(control, text="CONTROL DECK", style="Section.TLabel").pack(anchor="w", pady=(0, 12))
+        ttk.Label(control, text="SERIAL PORT", style="Section.TLabel").pack(anchor="w", pady=(0, 5))
+        port_row = ttk.Frame(control, style="Panel.TFrame")
+        port_row.pack(fill="x", pady=(0, 12))
+        ttk.Entry(port_row, textvariable=self.port_var, width=9, style="BIG.TEntry").pack(
+            side="left", fill="x", expand=True, padx=(0, 5)
+        )
+        ttk.Button(port_row, text="CONNECT", command=self.reconnect_serial, style="Deck.TButton").pack(
+            side="left"
+        )
+        self.mode_button = ttk.Button(
+            control, textvariable=self.mode_text, command=self.toggle_mode, style="Accent.TButton"
+        )
+        self.mode_button.pack(fill="x", pady=(0, 10))
+        ttk.Label(control, textvariable=self.target_text, style="Target.TLabel").pack(anchor="w", pady=(3, 18))
+
+        ttk.Label(control, text="SELECT CHANNEL", style="Section.TLabel").pack(anchor="w", pady=(0, 7))
+        for index, target in enumerate(("game", "discord", "spotify"), start=1):
             ttk.Button(
-                row, text=TARGET_NAMES[target], width=10,
-                command=lambda name=target: self.select_target(name),
-            ).pack(side="left")
-            ttk.Scale(
-                row, from_=0, to=1, variable=self.app_values[target],
-                command=lambda value, name=target: self.apply_app_volume(name, float(value)),
-            ).pack(side="left", fill="x", expand=True, padx=10)
-            self._percent_label = ttk.Label(row, width=5, text="100%")
-            self._percent_label.pack(side="right")
-            self.app_values[target].trace_add(
-                "write", lambda *_args, name=target, label=self._percent_label: label.config(
-                    text=f"{round(self.app_values[name].get() * 100)}%"
-                )
-            )
+                control, text=f"{index}    {TARGET_NAMES[target].upper()}",
+                command=lambda name=target: self.select_target(name), style="Deck.TButton",
+            ).pack(fill="x", pady=3)
 
+        ttk.Separator(control).pack(fill="x", pady=14)
+        ttk.Label(control, text="KEYS", style="Section.TLabel").pack(anchor="w", pady=(0, 5))
         ttk.Label(
-            outer,
-            text="Keys: 1/2/3 select Game/Discord/Spotify · ↑/↓ adjust selected · M toggles Mixer Mode",
-            wraplength=480,
-        ).pack(anchor="w", pady=(12, 0))
-        ttk.Label(
-            outer, text="Mixer Mode: Stream Deck encoder or selected app slider adjusts app volume."
-        ).pack(anchor="w", pady=(4, 0))
+            control, text="1 / 2 / 3  Select channel\n↑ / ↓  Adjust fader\nM  Toggle Mixer Mode",
+            style="Hint.TLabel", justify="left",
+        ).pack(anchor="w")
+
+        mixer = ttk.Frame(body, padding=16, style="Panel.TFrame")
+        mixer.pack(side="left", fill="both", expand=True)
+        ttk.Label(mixer, text="MAIN MIX", style="Section.TLabel").pack(anchor="w", pady=(0, 10))
+        channels = ttk.Frame(mixer, style="Panel.TFrame")
+        channels.pack(fill="both", expand=True)
+
+        channel_specs = (
+            ("master", "MASTER", self.system_volume.get(), "#54D9D0"),
+            ("game", "GAME", self.volumes["game"], "#69C6F0"),
+            ("discord", "DISCORD", self.volumes["discord"], "#9A8BFF"),
+            ("spotify", "SPOTIFY", self.volumes["spotify"], "#63D8A3"),
+        )
+        for column, (key, title, value, accent) in enumerate(channel_specs):
+            strip = ttk.Frame(channels, padding=(10, 8, 10, 8), style="Strip.TFrame")
+            strip.grid(row=0, column=column, sticky="nsew", padx=5, pady=3)
+            channels.columnconfigure(column, weight=1, uniform="channel")
+            ttk.Label(strip, text=title, style="Channel.TLabel").pack(pady=(2, 8))
+            label = ttk.Label(strip, text=f"{round(value * 100)}%", style="Value.TLabel")
+            label.pack(pady=(0, 2))
+            self.percent_labels[key] = label
+            if key == "master":
+                callback = self.apply_system_volume
+            else:
+                callback = lambda amount, name=key: self.set_app_fader(name, amount)
+            fader = CanvasFader(strip, value=value, command=callback, accent=accent)
+            fader.pack(fill="y", expand=True, pady=3)
+            self.faders[key] = fader
+
+        transport = ttk.Frame(mixer, style="Panel.TFrame")
+        transport.pack(fill="x", pady=(12, 0))
+        ttk.Label(transport, text="QUICK ACTIONS", style="Section.TLabel").pack(anchor="w", pady=(0, 7))
+        actions = ttk.Frame(transport, style="Panel.TFrame")
+        actions.pack(fill="x")
+        for text, callback in (
+            ("DISCORD MUTE", lambda: self.send_key(DISCORD_MUTE_KEY)),
+            ("DISCORD DEAFEN", lambda: self.send_key(DISCORD_DEAFEN_KEY)),
+            ("SPOTIFY PLAY / PAUSE", lambda: self.send_key("play/pause media")),
+            ("NEXT TRACK", lambda: self.send_key("next track")),
+        ):
+            ttk.Button(actions, text=text, command=callback, style="Deck.TButton").pack(
+                side="left", fill="x", expand=True, padx=3
+            )
 
     def remember_foreground(self, _event=None):
         exe = foreground_exe()
@@ -272,16 +384,40 @@ class MixerApp:
 
     def serial_worker(self):
         while True:
+            port = self.serial_port
             try:
-                with serial.Serial(PORT, BAUD, timeout=None) as board:
-                    self.events.put(("status", f"Connected on {PORT}"))
+                with serial.Serial(port, BAUD, timeout=None) as board:
+                    self.serial_connection = board
+                    self.reconnect_requested.clear()
+                    self.events.put(("status", f"Connected on {port}"))
                     while True:
-                        event = board.readline().decode("ascii", errors="ignore").strip()
+                        raw = board.readline()
+                        if self.reconnect_requested.is_set():
+                            break
+                        event = raw.decode("ascii", errors="ignore").strip()
                         if event:
                             self.events.put(("event", event))
             except (serial.SerialException, OSError) as error:
-                self.events.put(("status", f"Board disconnected; retrying: {error}"))
+                self.events.put(("status", f"Board not connected on {port}; retrying: {error}"))
+            finally:
+                self.serial_connection = None
+            if not self.reconnect_requested.is_set():
                 time.sleep(2)
+            self.reconnect_requested.clear()
+
+    def reconnect_serial(self):
+        port = self.port_var.get().strip()
+        if not port:
+            self.status.set("Enter a serial port such as COM3")
+            return
+        self.serial_port = port
+        self.reconnect_requested.set()
+        if self.serial_connection is not None:
+            try:
+                self.serial_connection.cancel_read()
+            except (serial.SerialException, OSError):
+                pass
+        self.status.set(f"Connecting to {port}…")
 
     def process_events(self):
         try:
@@ -334,13 +470,17 @@ class MixerApp:
                 if live is not None:
                     self.volumes["game"] = live
                     self.app_values["game"].set(live)
+                    self.faders["game"].set(live)
+                    self.percent_labels["game"].config(text=f"{round(live * 100)}%")
                 self.status.set(f"Mixer Mode on · game: {self.game_exe or 'choose a game session'}")
             except Exception as error:
                 self.status.set(f"Mixer Mode on · audio session lookup failed: {error}")
         else:
-            save_volumes(self.volumes)
-            self.status.set(f"Connected on {PORT} · settings saved")
-        self.mode_text.set("Mixer Mode · click to exit" if self.mixer_mode else "Normal Mode · click to mix")
+            save_volumes(self.volumes, self.serial_port)
+            self.status.set(f"Connected on {self.serial_port} · settings saved")
+        self.mode_text.set(
+            "MIXER MODE · CLICK TO EXIT" if self.mixer_mode else "NORMAL MODE · CLICK TO MIX"
+        )
         self.update_target_label()
 
     def select_target(self, target):
@@ -351,8 +491,15 @@ class MixerApp:
             if live is not None:
                 self.volumes[target] = live
                 self.app_values[target].set(live)
+                self.faders[target].set(live)
+                self.percent_labels[target].config(text=f"{round(live * 100)}%")
         except Exception as error:
             self.status.set(f"{TARGET_NAMES[target]} session lookup failed: {error}")
+
+    def set_app_fader(self, target, value):
+        self.active_target = target
+        self.update_target_label()
+        self.apply_app_volume(target, value)
 
     def update_target_label(self):
         self.target_text.set(f"Selected: {TARGET_NAMES[self.active_target]}")
@@ -362,15 +509,20 @@ class MixerApp:
             target = self.active_target
             value = max(0.0, min(1.0, self.app_values[target].get() + amount))
             self.app_values[target].set(value)
+            self.faders[target].set(value)
             self.apply_app_volume(target, value)
         else:
             value = max(0.0, min(1.0, self.system_volume.get() + amount))
             self.system_volume.set(value)
+            self.faders["master"].set(value)
             set_system_volume(value)
 
     def apply_app_volume(self, target, value):
         try:
             self.volumes[target] = max(0.0, min(1.0, value))
+            self.app_values[target].set(self.volumes[target])
+            self.faders[target].set(self.volumes[target])
+            self.percent_labels[target].config(text=f"{round(self.volumes[target] * 100)}%")
             found = set_app_volume(target, self.game_exe, self.volumes[target])
             if found:
                 self.status.set(f"{TARGET_NAMES[target]} volume set to {round(self.volumes[target] * 100)}%")
@@ -383,6 +535,9 @@ class MixerApp:
 
     def apply_system_volume(self, value):
         try:
+            self.system_volume.set(value)
+            self.faders["master"].set(value)
+            self.percent_labels["master"].config(text=f"{round(value * 100)}%")
             set_system_volume(value)
             self.status.set(f"Master volume set to {round(value * 100)}%")
         except Exception as error:
@@ -396,7 +551,10 @@ class MixerApp:
 
     def refresh_status(self):
         try:
-            self.system_volume.set(get_system_volume())
+            current = get_system_volume()
+            self.system_volume.set(current)
+            self.faders["master"].set(current)
+            self.percent_labels["master"].config(text=f"{round(current * 100)}%")
         except Exception:
             pass
         self.root.after(1000, self.refresh_status)
@@ -410,18 +568,61 @@ class MixerApp:
 
     def close(self):
         try:
-            save_volumes(self.volumes)
+            save_volumes(self.volumes, self.serial_port)
         except OSError:
             pass
         self.root.destroy()
 
+    def send_key(self, key):
+        try:
+            keyboard.press_and_release(key)
+            self.status.set(f"Sent {key}")
+        except Exception as error:
+            self.status.set(f"Keyboard action failed: {error}")
+
 
 def main():
     root = tk.Tk()
+    style = ttk.Style(root)
     try:
-        ttk.Style().theme_use("vista")
+        style.theme_use("clam")
     except tk.TclError:
         pass
+    bg = "#171B28"
+    panel = "#22293A"
+    strip = "#2B3347"
+    text = "#F2F5FC"
+    muted = "#AAB4C8"
+    accent = "#54D9D0"
+    style.configure("BIG.TFrame", background=bg)
+    style.configure("Panel.TFrame", background=panel)
+    style.configure("Strip.TFrame", background=strip)
+    style.configure("BIG.TLabel", background=bg, foreground=text, font=("Segoe UI", 10))
+    style.configure("Brand.TLabel", background=bg, foreground=accent, font=("Segoe UI", 25, "bold"))
+    style.configure("Title.TLabel", background=bg, foreground=text, font=("Segoe UI", 25, "bold"))
+    style.configure("Status.TLabel", background=bg, foreground=muted, font=("Segoe UI", 9))
+    style.configure("Section.TLabel", background=panel, foreground=muted, font=("Segoe UI", 9, "bold"))
+    style.configure("Channel.TLabel", background=strip, foreground=text, font=("Segoe UI", 10, "bold"))
+    style.configure("Value.TLabel", background=strip, foreground=text, font=("Segoe UI", 12, "bold"))
+    style.configure("Target.TLabel", background=panel, foreground=accent, font=("Segoe UI", 10, "bold"))
+    style.configure("Hint.TLabel", background=panel, foreground=muted, font=("Segoe UI", 9), lineheight=18)
+    style.configure(
+        "Accent.TButton", background=accent, foreground="#111622",
+        font=("Segoe UI", 9, "bold"), padding=(10, 10), borderwidth=0,
+    )
+    style.map("Accent.TButton", background=[("active", "#78E6DF"), ("pressed", "#38BEB5")])
+    style.configure(
+        "Deck.TButton", background="#343D52", foreground=text,
+        font=("Segoe UI", 8, "bold"), padding=(8, 8), borderwidth=0,
+    )
+    style.map("Deck.TButton", background=[("active", "#46536E"), ("pressed", "#54D9D0")])
+    style.configure("BIG.TCheckbutton", background=bg, foreground=text, font=("Segoe UI", 9))
+    style.map("BIG.TCheckbutton", background=[("active", bg)], foreground=[("active", text)])
+    style.configure(
+        "BIG.TEntry", fieldbackground="#343D52", background="#343D52",
+        foreground=text, bordercolor="#3A4358", padding=6,
+    )
+    style.configure("TSeparator", background="#3A4358")
     MixerApp(root)
     root.mainloop()
 

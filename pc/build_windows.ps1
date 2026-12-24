@@ -12,11 +12,11 @@ python -m PyInstaller `
     --clean `
     --onefile `
     --windowed `
-    --name DIYStreamDeckMixer `
+    --name BIGMixer `
     --collect-all comtypes `
     --collect-all pycaw `
     --distpath $DistDir `
     --workpath $BuildDir `
     (Join-Path $PSScriptRoot "streamdeck_bg.py")
 
-Write-Host "Built: $(Join-Path $DistDir 'DIYStreamDeckMixer.exe')"
+Write-Host "Built: $(Join-Path $DistDir 'BIGMixer.exe')"

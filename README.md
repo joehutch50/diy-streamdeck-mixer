@@ -1,12 +1,12 @@
-# DIY 3-button + rotary Stream Deck
+# BIG Mixer
 
-This project pairs an ATmega328P board (Arduino Uno, Nano, or Pro Mini) with a small Windows mixer app. The app provides mouse sliders and keyboard controls, and listens to the Stream Deck over USB serial at 115200 baud. Its serial reader blocks while idle to keep CPU use low. GitHub Releases can distribute a standalone Windows `.exe`; the source remains available for Arduino and Python users.
+BIG Mixer pairs an ATmega328P board (Arduino Uno, Nano, or Pro Mini) with a Windows audio mixer. It has a dark audio-console layout, mouse-controlled faders, keyboard controls, and USB serial support for the three-button Stream Deck.
 
 ## Download the Windows app
 
-After a release is published, open the repository's **Releases** page and download `DIYStreamDeckMixer.exe` from the newest release. Run it, set the board's COM port in the source before building if it is not `COM3`, and check **Start with Windows** in the app if you want it to open at sign-in. The packaged app stores mixer settings under `%APPDATA%\DIYStreamDeckMixer`.
+Open the repository's **Releases** page and download `BIGMixer.exe` from the newest release. Run it, enter the board's COM port in the app, then press **Connect**. Check **Start with Windows** to launch it at sign-in. The packaged app stores settings under `%APPDATA%\BIGMixer`.
 
-The Windows build is not code-signed, so Windows may show a SmartScreen prompt when it first runs. Only download and run a build you trust.
+Windows may show a SmartScreen prompt because the app is not code-signed.
 
 ## Pinout
 
@@ -19,57 +19,50 @@ The Windows build is not code-signed, so Windows may show a SmartScreen prompt w
 | Encoder C (middle) | GND | Common ground |
 | Encoder B (outer) | D3 | Internal pull-up; direction input |
 
-Use a three-pin encoder without a push switch. Connect all buttons and the encoder common to Arduino GND. The encoder direction can be reversed in the ISR in `firmware/firmware.ino` if the physical clockwise direction reports counter-clockwise.
+Use a three-pin encoder without a push switch. Connect all buttons and the encoder common to Arduino GND. The encoder direction can be reversed in the ISR in `firmware/firmware.ino` if clockwise reports counter-clockwise.
 
 ## Upload and quick serial test
 
 1. Open `firmware/firmware.ino` in Arduino IDE, select the matching Uno/Nano/Pro Mini board and serial port, then upload.
-2. Open **Tools → Serial Monitor** and set the baud rate to **115200** (line endings do not matter).
+2. Open **Tools → Serial Monitor** and set the baud rate to **115200**.
 3. Tap D7: expect `DISCORD_SHORT`. Hold D7 for at least 450 ms: expect one `DISCORD_LONG` and no short event on release.
 4. Repeat for D6, expecting `SPOTIFY_SHORT` or `SPOTIFY_LONG`.
-5. Tap D5: expect `MIXER_CLICK` once as the press is debounced.
+5. Tap D5: expect `MIXER_CLICK` once after debounce.
 6. Turn the encoder each way: expect `ENC_CW` and `ENC_CCW` lines. If directions are reversed, swap the CW/CCW labels in `encoderFallingEdge()`.
 
-Close Serial Monitor before starting the Windows companion, because only one program can normally open the board's COM port at a time.
+Close Serial Monitor before starting BIG Mixer, because only one program can normally open the board's COM port at a time.
 
-## Windows mixer app setup
+## Run from source
 
-Install Python 3, then open PowerShell and install the app's packages:
-
-```powershell
-py -m pip install -r "C:\path\to\project\outputs\pc\requirements.txt"
-```
-
-Set `PORT` near the top of `outputs/pc/streamdeck_bg.py` to the board's COM port. Optionally change `STEP`, the Discord keys, and `GAME_EXES`. Start the app with:
+Install Python 3 and the packages from the repository folder:
 
 ```powershell
-py "C:\path\to\project\outputs\pc\streamdeck_bg.py"
+py -m pip install -r .\pc\requirements.txt
+py .\pc\streamdeck_bg.py
 ```
 
-The window has a Windows master-volume slider, Game/Discord/Spotify app sliders, a Mixer Mode button, and a **Start with Windows** checkbox. Windows app-volume sliders work when the selected app has an active audio session. If the game is not detected automatically, add its executable name to `GAME_EXES` near the top of the script.
+Set the serial port in the app window and click **Connect**. The app also lets you change the port, and saves it for the next launch. To change defaults, edit `PORT`, `STEP`, Discord hotkeys, and `GAME_EXES` near the top of `pc/streamdeck_bg.py`.
+
+The app has master, Game, Discord, and Spotify faders. Dragging a fader sets it to the mouse position. The encoder changes master volume in Normal Mode and the selected app in Mixer Mode. App volume control needs an active Windows audio session.
 
 ### Discord global keybinds
 
-In Discord, open **User Settings → Keybinds** and add global keybinds matching `DISCORD_MUTE_KEY` (`Ctrl+Shift+M` by default) and `DISCORD_DEAFEN_KEY` (`Ctrl+Shift+D`). Choose **Toggle Mute** and **Toggle Deafen** respectively. Change either the Discord keybind or the Python setting if those combinations conflict with another app.
+In Discord, open **User Settings → Keybinds** and add global keybinds matching `DISCORD_MUTE_KEY` (`Ctrl+Shift+M` by default) and `DISCORD_DEAFEN_KEY` (`Ctrl+Shift+D`). Choose **Toggle Mute** and **Toggle Deafen** respectively.
 
-## Start silently with Windows
+## Start with Windows
 
-1. Start the mixer app once with the command above.
-2. Check **Start with Windows** in the app window. This adds a Startup-folder entry. A source run uses `pythonw.exe`; the packaged `.exe` launches directly without a console window.
-3. Leave the checkbox checked. The app opens automatically on future Windows sign-ins. Uncheck it to remove the startup entry.
+Check **Start with Windows** in the app. It creates a Startup-folder entry that launches BIG Mixer without a console window. Uncheck it to remove that entry. Mixer levels and the serial port are saved when Mixer Mode exits and when the app closes. Source runs save settings to `pc/mixer_settings.json`.
 
-Mixer levels are saved to `outputs/pc/mixer_settings.json` when Mixer Mode is exited and when the app closes.
+## Build the Windows app
 
-## Build the Windows app from source
-
-On Windows with Python installed, open PowerShell in the `pc` folder and run:
+On Windows with Python installed, run this from the repository folder:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-.\build_windows.ps1
+.\pc\build_windows.ps1
 ```
 
-The standalone app is written to `dist/DIYStreamDeckMixer.exe`. The GitHub Actions workflow can also build an artifact manually, and creates a downloadable release when a version tag such as `v1.0.0` is pushed.
+The standalone app is written to `dist/BIGMixer.exe`. GitHub Actions builds and attaches an `.exe` to a release when a version tag such as `v1.1.0` is pushed.
 
 ## Controls
 
@@ -80,6 +73,6 @@ The standalone app is written to `dist/DIYStreamDeckMixer.exe`. The GitHub Actio
 | `SPOTIFY_SHORT` | Media play/pause | Select Spotify session |
 | `SPOTIFY_LONG` | Next track | Select Spotify session |
 | `ENC_CW` / `ENC_CCW` | Windows master volume ±5% | Active app session volume ±5% |
-| `MIXER_CLICK` | Enter Mixer Mode, select foreground game | Save levels and return to Normal Mode |
+| `MIXER_CLICK` | Enter Mixer Mode and select foreground game | Save levels and return to Normal Mode |
 
-When Mixer Mode starts, the app selects the foreground process as the game unless it is `discord.exe`, `spotify.exe`, or `explorer.exe`; if that is unavailable it tries `GAME_EXES`. App session levels are clamped to 0–100% and stored by target (`game`, `discord`, `spotify`). In the app window, click a target button to select it and drag its slider to adjust it. With the window focused, **1/2/3** select Game/Discord/Spotify, **Up/Down** adjust the selected mixer, and **M** toggles Mixer Mode.
+When Mixer Mode starts, BIG Mixer selects the foreground process as the game unless it is `discord.exe`, `spotify.exe`, or `explorer.exe`; if unavailable it tries `GAME_EXES`. With the app focused, **1/2/3** select Game/Discord/Spotify, **Up/Down** adjust the selected mixer, and **M** toggles Mixer Mode. The **Quick Actions** buttons send Discord mute/deafen and Spotify play/pause/next commands.
