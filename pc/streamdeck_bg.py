@@ -251,7 +251,7 @@ class CanvasFader(tk.Canvas):
 
     def __init__(self, parent, value, command, accent, **kwargs):
         super().__init__(
-            parent, width=76, height=236, background="#22293A", highlightthickness=0,
+            parent, width=76, height=236, background="#121212", highlightthickness=0,
             borderwidth=0, **kwargs,
         )
         self.value = max(0.0, min(1.0, float(value)))
@@ -277,12 +277,12 @@ class CanvasFader(tk.Canvas):
         self.delete("all")
         x = self.center
         y = self.bottom - self.value * (self.bottom - self.top)
-        self.create_line(x, self.top, x, self.bottom, fill="#111622", width=12, capstyle="round")
+        self.create_line(x, self.top, x, self.bottom, fill="#050505", width=12, capstyle="round")
         self.create_line(x, y, x, self.bottom, fill=self.accent, width=5, capstyle="round")
         for tick in range(11):
             tick_y = self.top + tick * (self.bottom - self.top) / 10
-            self.create_line(x + 12, tick_y, x + 17, tick_y, fill="#74809B", width=1)
-        self.create_rectangle(x - 17, y - 7, x + 10, y + 7, fill="#E7EDF9", outline="#A9B5CB", width=1)
+            self.create_line(x + 12, tick_y, x + 17, tick_y, fill="#5A5A5A", width=1)
+        self.create_rectangle(x - 17, y - 7, x + 10, y + 7, fill="#EAEAEA", outline="#6D6D6D", width=1)
         self.create_line(x - 12, y - 1, x + 6, y - 1, fill=self.accent, width=2)
 
 
@@ -326,8 +326,8 @@ class MixerApp:
         self.root.after(1000, self.refresh_status)
 
     def build_ui(self):
-        bg = "#171B28"
-        panel = "#22293A"
+        bg = "#090909"
+        panel = "#121212"
         self.root.title("BIG Mixer")
         self.root.configure(background=bg)
         self.root.geometry("900x590")
@@ -388,10 +388,10 @@ class MixerApp:
         channels.pack(fill="both", expand=True)
 
         channel_specs = (
-            ("master", "MASTER", self.system_volume.get(), "#54D9D0"),
-            ("game", "GAME", self.volumes["game"], "#69C6F0"),
-            ("discord", "DISCORD", self.volumes["discord"], "#9A8BFF"),
-            ("spotify", "SPOTIFY", self.volumes["spotify"], "#63D8A3"),
+            ("master", "MASTER", self.system_volume.get(), "#E21824"),
+            ("game", "GAME", self.volumes["game"], "#B70E19"),
+            ("discord", "DISCORD", self.volumes["discord"], "#F02B36"),
+            ("spotify", "SPOTIFY", self.volumes["spotify"], "#8C0C14"),
         )
         for column, (key, title, value, accent) in enumerate(channel_specs):
             strip = ttk.Frame(channels, padding=(10, 8, 10, 8), style="Strip.TFrame")
@@ -562,7 +562,7 @@ class MixerApp:
     def open_app_lookup(self, target):
         dialog = tk.Toplevel(self.root)
         dialog.title(f"Find {TARGET_NAMES[target]} audio app")
-        dialog.configure(background="#171B28")
+        dialog.configure(background="#090909")
         dialog.geometry("430x440")
         dialog.transient(self.root)
         dialog.grab_set()
@@ -577,8 +577,8 @@ class MixerApp:
         search = tk.StringVar()
         ttk.Entry(frame, textvariable=search, style="BIG.TEntry").pack(fill="x", pady=(0, 8))
         listbox = tk.Listbox(
-            frame, height=12, background="#22293A", foreground="#F2F5FC",
-            selectbackground="#397C83", selectforeground="#FFFFFF",
+            frame, height=12, background="#121212", foreground="#F2F2F2",
+            selectbackground="#76151A", selectforeground="#FFFFFF",
             highlightthickness=0, borderwidth=0, activestyle="none",
         )
         listbox.pack(fill="both", expand=True)
@@ -752,12 +752,12 @@ def main():
         style.theme_use("clam")
     except tk.TclError:
         pass
-    bg = "#171B28"
-    panel = "#22293A"
-    strip = "#2B3347"
-    text = "#F2F5FC"
-    muted = "#AAB4C8"
-    accent = "#54D9D0"
+    bg = "#090909"
+    panel = "#121212"
+    strip = "#1A1A1A"
+    text = "#F2F2F2"
+    muted = "#9A9A9A"
+    accent = "#E21824"
     style.configure("BIG.TFrame", background=bg)
     style.configure("Panel.TFrame", background=panel)
     style.configure("Strip.TFrame", background=strip)
@@ -772,32 +772,32 @@ def main():
     style.configure("Target.TLabel", background=panel, foreground=accent, font=("Segoe UI", 10, "bold"))
     style.configure("Hint.TLabel", background=panel, foreground=muted, font=("Segoe UI", 9), lineheight=18)
     style.configure(
-        "Accent.TButton", background=accent, foreground="#111622",
+        "Accent.TButton", background=accent, foreground="#050505",
         font=("Segoe UI", 9, "bold"), padding=(10, 10), borderwidth=0,
     )
-    style.map("Accent.TButton", background=[("active", "#78E6DF"), ("pressed", "#38BEB5")])
+    style.map("Accent.TButton", background=[("active", "#FF4650"), ("pressed", "#B5101A")])
     style.configure(
-        "ModeOff.TButton", background="#384153", foreground="#9AA6BC",
+        "ModeOff.TButton", background="#242424", foreground="#757575",
         font=("Segoe UI", 11, "bold"), padding=(14, 8), borderwidth=0, relief="flat",
     )
-    style.map("ModeOff.TButton", background=[("active", "#46516A"), ("pressed", "#30384A")])
+    style.map("ModeOff.TButton", background=[("active", "#363636"), ("pressed", "#1E1E1E")])
     style.configure(
-        "ModeOn.TButton", background="#54D9D0", foreground="#111622",
+        "ModeOn.TButton", background="#E21824", foreground="#050505",
         font=("Segoe UI", 11, "bold"), padding=(14, 11), borderwidth=3, relief="raised",
     )
-    style.map("ModeOn.TButton", background=[("active", "#86F0E8"), ("pressed", "#38BEB5")])
+    style.map("ModeOn.TButton", background=[("active", "#FF6870"), ("pressed", "#B5101A")])
     style.configure(
-        "Deck.TButton", background="#343D52", foreground=text,
+        "Deck.TButton", background="#202020", foreground=text,
         font=("Segoe UI", 8, "bold"), padding=(8, 8), borderwidth=0,
     )
-    style.map("Deck.TButton", background=[("active", "#46536E"), ("pressed", "#54D9D0")])
+    style.map("Deck.TButton", background=[("active", "#3A1719"), ("pressed", "#E21824")])
     style.configure("BIG.TCheckbutton", background=bg, foreground=text, font=("Segoe UI", 9))
     style.map("BIG.TCheckbutton", background=[("active", bg)], foreground=[("active", text)])
     style.configure(
-        "BIG.TEntry", fieldbackground="#343D52", background="#343D52",
-        foreground=text, bordercolor="#3A4358", padding=6,
+        "BIG.TEntry", fieldbackground="#202020", background="#202020",
+        foreground=text, bordercolor="#363636", padding=6,
     )
-    style.configure("TSeparator", background="#3A4358")
+    style.configure("TSeparator", background="#363636")
     MixerApp(root)
     root.mainloop()
 
