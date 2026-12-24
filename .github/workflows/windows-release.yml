@@ -1,0 +1,47 @@
+name: Build Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies and packager
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r pc/requirements.txt pyinstaller
+
+      - name: Build standalone Windows app
+        shell: pwsh
+        run: >-
+          python -m PyInstaller --noconfirm --clean --onefile --windowed
+          --name DIYStreamDeckMixer --collect-all comtypes --collect-all pycaw
+          --distpath dist --workpath build pc/streamdeck_bg.py
+
+      - name: Upload build artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DIYStreamDeckMixer-Windows
+          path: dist/DIYStreamDeckMixer.exe
+
+      - name: Attach app to GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/DIYStreamDeckMixer.exe

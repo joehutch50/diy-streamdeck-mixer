@@ -1,0 +1,13 @@
+# Local settings and generated Python files
+pc/mixer_settings.json
+__pycache__/
+*.py[cod]
+
+# Windows build output
+build/
+dist/
+*.spec
+
+# Editor/OS noise
+.DS_Store
+Thumbs.db
